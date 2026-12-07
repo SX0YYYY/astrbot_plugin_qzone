@@ -1,5 +1,9 @@
 # Changelog
 
+## v3.3.2
+
+* Ignore non-aiocqhttp events in the automatic feed-reading handler to prevent `AgentWakeupEvent` errors.
+
 ## v3.3.1
 
 * 适配 AstrBot 4.30 的会话人格接口，兼容旧版的会话规则和对话人格。生成说说、评论和回评时使用生效人格的提示词和预设对话。
