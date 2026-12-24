@@ -47,8 +47,10 @@ class Sender:
 
     async def _send_to_manage_group(self, client: CQHttp, obmsg: list[dict]) -> bool:
         try:
+            raw_group = str(self.cfg.display.manage_group).strip()
+            group_id = int(raw_group.rsplit(":", 1)[-1])
             await client.send_group_msg(
-                group_id=int(self.cfg.display.manage_group), message=obmsg
+                group_id=group_id, message=obmsg
             )
             return True
         except Exception as e:
@@ -108,6 +110,22 @@ class Sender:
         chain.append(await self._post_to_seg(post))
 
         await event.send(event.chain_result(chain))
+
+    async def send_post_by_umo(
+        self,
+        umo: str,
+        post: Post,
+        *,
+        message: str = "",
+    ) -> None:
+        chain: list[BaseMessageComponent] = []
+
+        if message:
+            chain.append(Plain(message))
+
+        chain.append(await self._post_to_seg(post))
+
+        await self.cfg.context.send_message(umo, MessageChain(chain))
 
     async def send_posts(self, event: AstrMessageEvent, posts: list[Post]) -> None:
         """Send the complete selection batch in one message.

@@ -157,6 +157,12 @@
                 },
                 "default": 0.001
             },
+            "allow_private": {
+                "description": "允许私聊触发读说说",
+                "type": "bool",
+                "hint": "开启后，私聊消息也会按概率触发随机读说说与评论；关闭时仅群聊触发。",
+                "default": false
+            },
             "ignore_users": {
                 "description": "随机评论时跳过的用户",
                 "hint": "聊天消息随机触发评论时，跳过列表中的发送者 QQ 号。",

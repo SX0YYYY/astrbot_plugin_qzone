@@ -1,3 +1,4 @@
+import asyncio
 import json
 import random
 from pathlib import Path
@@ -42,6 +43,8 @@ class QzonePlugin(Star):
             context.cron_manager, self.cfg, self.service, self.sender
         )
         self.web_controller = WebController(context, self.service)
+        self._prob_reading_users: set[str] = set()
+        self._bg_tasks: set[asyncio.Task[None]] = set()
 
     async def initialize(self) -> None:
         """Register configured QQ Space tasks with AstrBot's scheduler."""
@@ -49,6 +52,13 @@ class QzonePlugin(Star):
 
     async def terminate(self) -> None:
         """Cancel scheduled tasks before closing the QQ Space client."""
+        bg_tasks = list(self._bg_tasks)
+        for task in bg_tasks:
+            task.cancel()
+        if bg_tasks:
+            await asyncio.gather(*bg_tasks, return_exceptions=True)
+        self._bg_tasks.clear()
+        self._prob_reading_users.clear()
         try:
             await self.scheduled_tasks.stop()
         finally:
@@ -105,34 +115,57 @@ class QzonePlugin(Star):
         if not isinstance(event, AiocqhttpMessageEvent):
             return
         self.service.bind_client(event.bot)
+        if event.is_private_chat() and not self.cfg.comment.allow_private:
+            return
         sender_id = event.get_sender_id()
         if (
             self.cfg.comment.is_ignore_user(sender_id)
             or random.random() >= self.cfg.comment.read_prob
         ):
             return
+        if sender_id in self._prob_reading_users:
+            return
+        self._prob_reading_users.add(sender_id)
+        umo = event.unified_msg_origin
+        bot = event.bot
+        task = asyncio.create_task(self._run_prob_read_feed(sender_id, umo, bot))
+        self._bg_tasks.add(task)
+        task.add_done_callback(self._bg_tasks.discard)
+        return
+
+    async def _run_prob_read_feed(self, sender_id: str, umo: str, bot) -> None:
         try:
             posts = await self.service.query_feeds(
                 target_id=sender_id, no_self=True, no_commented=True
             )
             for post in posts:
                 result = await self.service.comment_post(
-                    post, umo=event.unified_msg_origin, once=True
+                    post, umo=umo, once=True
                 )
                 if result is None:
                     continue
                 match self.cfg.display.comment_notification:
                     case "当前会话":
-                        await self.sender.send_post(event, post, message="触发读说说")
+                        await self.sender.send_post_by_umo(
+                            umo, post, message="触发读说说"
+                        )
                     case "Bot管理员":
                         await self.sender.send_admin_post(
                             post,
-                            client=event.bot,
+                            client=bot,
                             message="触发读说说",
                             use_manage_group=False,
                         )
-        except Exception:
-            logger.exception("Could not comment on a post triggered by a message")
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            _err = str(e)
+            if "无权限查看" in _err or "无权限访问动态流" in _err:
+                logger.debug(f"Skip unviewable qzone: {_err}")
+            else:
+                logger.exception("Could not comment on a post triggered by a message")
+        finally:
+            self._prob_reading_users.discard(sender_id)
 
     @filter.permission_type(filter.PermissionType.ADMIN)
     @filter.command("查看访客")
