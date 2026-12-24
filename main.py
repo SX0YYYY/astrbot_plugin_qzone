@@ -45,6 +45,7 @@ class QzonePlugin(Star):
         self.web_controller = WebController(context, self.service)
         self._prob_reading_users: set[str] = set()
         self._bg_tasks: set[asyncio.Task[None]] = set()
+        self._closing: bool = False
 
     async def initialize(self) -> None:
         """Register configured QQ Space tasks with AstrBot's scheduler."""
@@ -52,12 +53,12 @@ class QzonePlugin(Star):
 
     async def terminate(self) -> None:
         """Cancel scheduled tasks before closing the QQ Space client."""
-        bg_tasks = list(self._bg_tasks)
-        for task in bg_tasks:
-            task.cancel()
-        if bg_tasks:
+        self._closing = True
+        while self._bg_tasks:
+            bg_tasks = list(self._bg_tasks)
+            for task in bg_tasks:
+                task.cancel()
             await asyncio.gather(*bg_tasks, return_exceptions=True)
-        self._bg_tasks.clear()
         self._prob_reading_users.clear()
         try:
             await self.scheduled_tasks.stop()
@@ -112,10 +113,12 @@ class QzonePlugin(Star):
     @filter.platform_adapter_type(filter.PlatformAdapterType.AIOCQHTTP)
     async def prob_read_feed(self, event: AiocqhttpMessageEvent):
         """监听消息"""
-        if not isinstance(event, AiocqhttpMessageEvent):
+        if self._closing or not isinstance(event, AiocqhttpMessageEvent):
             return
         self.service.bind_client(event.bot)
         if event.is_private_chat() and not self.cfg.comment.allow_private:
+            return
+        if len(self._bg_tasks) >= 5:
             return
         sender_id = event.get_sender_id()
         if (

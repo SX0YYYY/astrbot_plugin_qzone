@@ -47,10 +47,8 @@ class Sender:
 
     async def _send_to_manage_group(self, client: CQHttp, obmsg: list[dict]) -> bool:
         try:
-            raw_group = str(self.cfg.display.manage_group).strip()
-            group_id = int(raw_group.rsplit(":", 1)[-1])
             await client.send_group_msg(
-                group_id=group_id, message=obmsg
+                group_id=int(self.cfg.display.manage_group), message=obmsg
             )
             return True
         except Exception as e:
